@@ -1,13 +1,12 @@
-"""Gold Bot dashboard (dark theme). Chalane ke liye: streamlit run dashboard.py"""
+"""Gold Bot dashboard - F2 strategy (15m), dark theme. Chalane ke liye: streamlit run dashboard.py"""
 import json
 import os
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from plotly.subplots import make_subplots
 
-st.set_page_config(page_title="Gold Bot", page_icon="🪙", layout="wide")
+st.set_page_config(page_title="Gold Bot F2", page_icon="🪙", layout="wide")
 
 GOLD, GREEN, RED, MUTED = "#F5B301", "#22C55E", "#EF4444", "#8A93A6"
 OZ_PER_LOT = 100
@@ -25,10 +24,9 @@ st.markdown(
 .kpi .s {color:#8A93A6; font-size:12px; margin-top:4px;}
 .pill {display:inline-block; padding:3px 12px; border-radius:999px; font-size:12px; font-weight:600;}
 .title {font-size:30px; font-weight:800; letter-spacing:-.02em;}
-.title span {color:#F5B301;}
-.pos {border:1px solid #222c44; border-radius:14px; padding:14px 18px; margin:14px 0 6px;
+.title span.g {color:#F5B301;}
+.pos {border:1px solid #222c44; border-radius:14px; padding:12px 18px; margin:10px 0 0;
       background: linear-gradient(160deg,#151d30,#101626);}
-.pos b {font-size:18px;}
 .small {color:#8A93A6; font-size:13px;}
 </style>
 """,
@@ -71,7 +69,7 @@ def render():
     price, balance = state["price"], state["balance"]
     equity_now = state.get("equity", balance)
     lot = state.get("lot", 0.01)
-    pos = state.get("position")
+    positions = state.get("positions", [])
 
     pnl_total = float(trades["pnl"].sum()) if len(trades) else 0.0
     wins = trades[trades["pnl"] > 0]["pnl"] if len(trades) else pd.Series(dtype=float)
@@ -79,21 +77,22 @@ def render():
     winrate = len(wins) / len(trades) * 100 if len(trades) else 0.0
     pf = f"{wins.sum() / abs(losses.sum()):.2f}" if len(losses) and losses.sum() != 0 else "—"
     mdd = 0.0
-    if len(equity):
-        e = equity["equity"]
-        mdd = float((e - e.cummax()).min())
+    if len(trades):
+        bal = pd.concat([pd.Series([balance - pnl_total]), trades["balance"]], ignore_index=True)
+        mdd = float((bal - bal.cummax()).min())
     start = balance - pnl_total
 
     # ---- header ----
     age = (pd.Timestamp.now(tz="UTC") - pd.Timestamp(state["last_run"])).total_seconds() / 60
-    live = age < 20
+    live = age < 30
     pill_c = GREEN if live else "#F59E0B"
     pill_t = "● BOT ACTIVE" if live else f"● LAST UPDATE {int(age)} MIN AGO"
+    last_run = ist(pd.Series([state["last_run"]])).iloc[0]
     st.markdown(
-        f'<div class="title">🪙 Gold <span>Bot</span> '
+        f'<div class="title">🪙 Gold <span class="g">Bot</span> · F2 '
         f'<span class="pill" style="background:{pill_c}22;color:{pill_c};vertical-align:middle">{pill_t}</span></div>'
-        f'<div class="small">Paper trading (demo) · XAU/USD · lot {lot} · '
-        f'last run {ist(pd.Series([state["last_run"]])).iloc[0]:%d %b, %H:%M} IST</div>',
+        f'<div class="small">Paper trading (demo) · XAU/USD · 15m · lot {lot} · '
+        f'last run {last_run:%d %b, %H:%M} IST</div>',
         unsafe_allow_html=True,
     )
     st.write("")
@@ -107,27 +106,31 @@ def render():
             GREEN if pnl_total >= 0 else RED),
         kpi("Win rate", f"{winrate:.0f}%", f"{len(wins)}W / {len(losses)}L · {len(trades)} trades"),
         kpi("Profit factor", pf, "profit ÷ loss"),
-        kpi("Max drawdown", money(mdd), "from equity peak", RED if mdd < 0 else "#E6E9F0"),
+        kpi("Max drawdown", money(mdd), "closed trades", RED if mdd < 0 else "#E6E9F0"),
     ]
     for c, html in zip(cols, cards):
         c.markdown(html, unsafe_allow_html=True)
 
-    # ---- open position ----
-    if pos:
-        d = 1 if pos["side"] == "BUY" else -1
-        floating = (price - pos["entry"]) * d * lot * OZ_PER_LOT
-        sc = GREEN if pos["side"] == "BUY" else RED
-        fc = GREEN if floating >= 0 else RED
-        st.markdown(
-            f'<div class="pos"><b style="color:{sc}">{pos["side"]}</b> &nbsp; entry <b>{pos["entry"]}</b>'
-            f' &nbsp;·&nbsp; SL <b style="color:{RED}">{pos["sl"]}</b>'
-            f' &nbsp;·&nbsp; TP <b style="color:{GREEN}">{pos["tp"]}</b>'
-            f' &nbsp;·&nbsp; floating P&amp;L <b style="color:{fc}">{money(floating, True)}</b></div>',
-            unsafe_allow_html=True,
-        )
+    # ---- open trades ----
+    if positions:
+        for k, p in enumerate(positions, 1):
+            d = 1 if p["side"] == "BUY" else -1
+            floating = (price - p["entry"]) * d * lot * OZ_PER_LOT
+            sc = GREEN if p["side"] == "BUY" else RED
+            fc = GREEN if floating >= 0 else RED
+            opened = ist(pd.Series([p["time_open"]])).iloc[0]
+            st.markdown(
+                f'<div class="pos"><b style="color:{sc}">#{k} {p["side"]}</b> &nbsp; entry <b>{p["entry"]}</b>'
+                f' &nbsp;·&nbsp; SL <b style="color:{RED}">{p["sl"]}</b>'
+                f' &nbsp;·&nbsp; TP <b style="color:{GREEN}">{p["tp"]}</b>'
+                f' &nbsp;·&nbsp; floating P&amp;L <b style="color:{fc}">{money(floating, True)}</b>'
+                f' &nbsp;·&nbsp; <span class="small">opened {opened:%d %b %H:%M} IST</span></div>',
+                unsafe_allow_html=True,
+            )
     else:
-        st.markdown('<div class="pos small">⏳ Abhi koi position khuli nahi hai — bot naye signal ka wait kar raha hai.</div>',
+        st.markdown('<div class="pos small">⏳ Abhi koi trade khuli nahi hai — bot F2 signal ka wait kar raha hai.</div>',
                     unsafe_allow_html=True)
+    st.write("")
 
     tab1, tab2, tab3 = st.tabs(["📈 Chart", "💰 Equity", "🧾 Trades"])
 
@@ -135,27 +138,36 @@ def render():
     with tab1:
         if len(candles):
             cd = candles.copy()
-            cd["time"] = ist(cd["time"])
-            fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.78, 0.22], vertical_spacing=0.03)
-            fig.add_trace(go.Candlestick(x=cd["time"], open=cd["open"], high=cd["high"], low=cd["low"],
-                                         close=cd["close"], name="Gold 5m",
-                                         increasing_line_color=GREEN, decreasing_line_color=RED), row=1, col=1)
-            fig.add_trace(go.Scatter(x=cd["time"], y=cd["ema_fast"], name="EMA fast",
-                                     line=dict(color=GOLD, width=1.4)), row=1, col=1)
-            fig.add_trace(go.Scatter(x=cd["time"], y=cd["ema_slow"], name="EMA slow",
-                                     line=dict(color="#60A5FA", width=1.4)), row=1, col=1)
-            if pos:
-                for lvl, col, txt in ((pos["entry"], MUTED, "entry"), (pos["sl"], RED, "SL"), (pos["tp"], GREEN, "TP")):
-                    fig.add_hline(y=lvl, line_dash="dot", line_color=col, row=1, col=1,
-                                  annotation_text=f"{txt} {lvl}", annotation_position="right")
-            fig.add_trace(go.Scatter(x=cd["time"], y=cd["rsi"], name="RSI",
-                                     line=dict(color="#A78BFA", width=1.3)), row=2, col=1)
-            for lv in (30, 70):
-                fig.add_hline(y=lv, line_dash="dot", line_color="#3a4560", row=2, col=1)
+            cd["fvg"] = cd["fvg"].fillna("")
+            cd["signal"] = cd["signal"].fillna("")
+            cd["t"] = ist(cd["time"])
+            fig = go.Figure()
+            fig.add_trace(go.Candlestick(x=cd["t"], open=cd["open"], high=cd["high"], low=cd["low"],
+                                         close=cd["close"], name="Gold 15m",
+                                         increasing_line_color=GREEN, decreasing_line_color=RED))
+            for i in range(2, len(cd)):          # FVG boxes
+                f = cd["fvg"].iat[i]
+                if f == "BULL":
+                    y0, y1, col = cd["high"].iat[i - 2], cd["low"].iat[i], "rgba(34,197,94,0.20)"
+                elif f == "BEAR":
+                    y0, y1, col = cd["high"].iat[i], cd["low"].iat[i - 2], "rgba(239,68,68,0.20)"
+                else:
+                    continue
+                fig.add_shape(type="rect", x0=cd["t"].iat[i - 2], x1=cd["t"].iat[i], y0=y0, y1=y1,
+                              fillcolor=col, line=dict(width=0), layer="below")
+            buy = cd[cd["signal"] == "BUY"]
+            sell = cd[cd["signal"] == "SELL"]
+            fig.add_trace(go.Scatter(x=buy["t"], y=buy["low"] - 1.5, mode="markers", name="Green +",
+                                     marker=dict(symbol="cross", size=11, color=GREEN)))
+            fig.add_trace(go.Scatter(x=sell["t"], y=sell["high"] + 1.5, mode="markers", name="Red +",
+                                     marker=dict(symbol="cross", size=11, color=RED)))
+            for k, p in enumerate(positions, 1):
+                for lvl, col, txt in ((p["entry"], MUTED, "EP"), (p["sl"], "#F59E0B", "SL"), (p["tp"], GREEN, "TP")):
+                    fig.add_hline(y=lvl, line_dash="dot", line_color=col,
+                                  annotation_text=f"#{k} {txt} {lvl}", annotation_position="right")
             fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
                               height=600, xaxis_rangeslider_visible=False, hovermode="x unified",
-                              margin=dict(l=0, r=60, t=10, b=0),
-                              legend=dict(orientation="h", y=1.04, x=0))
+                              margin=dict(l=0, r=90, t=10, b=0), legend=dict(orientation="h", y=1.04, x=0))
             fig.update_xaxes(showgrid=False)
             fig.update_yaxes(gridcolor="#1b2338")
             st.plotly_chart(fig, use_container_width=True)
@@ -176,6 +188,7 @@ def render():
             fig2.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
                                height=420, margin=dict(l=0, r=0, t=10, b=0), hovermode="x unified")
             st.plotly_chart(fig2, use_container_width=True)
+            st.caption("Equity line har bot run par ek point jodti hai, isliye shuru me chhoti dikhegi.")
         else:
             st.write("Equity data abhi nahi aaya.")
 
