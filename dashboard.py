@@ -17,8 +17,9 @@ import streamlit as st
 
 try:
     import MetaTrader5 as mt5
-except Exception:
+except Exception as _e:
     mt5 = None
+    MT5_ERR = f"{type(_e).__name__}: {_e}"
 
 st.set_page_config(page_title="Gold Bot", page_icon="🪙", layout="wide")
 
@@ -47,7 +48,9 @@ GREEN, RED, CYAN, VIOLET = UP, DN, "#22D3EE", "#8B5CF6"
 TZ = "Asia/Kolkata"
 OZ_PER_LOT = 100
 MT5_MODE = mt5 is not None
-BUILD = "v4 - 19 Dec 2026"
+if mt5 is not None:
+    MT5_ERR = ""
+BUILD = "v5 - 19 Dec 2026"
 LIVE_URL = "https://api.gold-api.com/price/XAU"
 
 st.markdown(
@@ -234,7 +237,7 @@ def compute_signals(df):
 
 def build_trades(deals, off, K):
     """MT5 deal history -> one row per closed position."""
-    cols = ["time_open", "time_close", "side", "lot", "entry", "exit", "reason", "pnl"]
+    cols = ["time_open", "time_close", "symbol", "side", "lot", "entry", "exit", "reason", "pnl"]
     if deals is None or len(deals) == 0:
         return pd.DataFrame(columns=cols)
     d = deals[deals["type"].isin([K["BUY"], K["SELL"]])].copy()
@@ -254,6 +257,7 @@ def build_trades(deals, off, K):
         rows.append({
             "time_open": ist_epoch1(i["time"] - off),
             "time_close": ist_epoch1(o["time"] - off),
+            "symbol": str(i["symbol"]) if "symbol" in g.columns else "",
             "side": "BUY" if i["type"] == K["BUY"] else "SELL",
             "lot": float(ins["volume"].sum()),
             "entry": float(i["price"]),
@@ -288,10 +292,10 @@ def ensure_mt5():
 
 
 def get_symbol():
-    sym = st.session_state.get("symbol") or os.getenv("GOLD_SYMBOL")
+    sym = st.session_state.get("symbol_pick") or st.session_state.get("symbol") or os.getenv("GOLD_SYMBOL")
     if not sym:
         syms = mt5.symbols_get() or []
-        names = [s.name for s in syms]
+        names = [x.name for x in syms]
         for pref in ("GOLD", "XAUUSD", "XAU"):
             m = sorted([n for n in names if n.upper().startswith(pref)], key=len)
             if m:
@@ -301,6 +305,25 @@ def get_symbol():
         mt5.symbol_select(sym, True)
         st.session_state["symbol"] = sym
     return sym
+
+
+def symbol_picker():
+    """Dropdown to switch the chart/live price to any symbol from MT5 Market Watch (e.g. GOLD, BTCUSD)."""
+    if not MT5_MODE or not ensure_mt5():
+        return
+    try:
+        names = sorted(x.name for x in (mt5.symbols_get() or []) if x.visible)
+    except Exception:
+        names = []
+    cur = get_symbol()
+    if cur and cur not in names:
+        names.insert(0, cur)
+    if not names:
+        return
+    if st.session_state.get("symbol_pick") not in names:
+        st.session_state["symbol_pick"] = cur if cur in names else names[0]
+    _, mid, _ = st.columns([3, 2, 3])
+    mid.selectbox("Chart symbol (from MT5 Market Watch)", names, key="symbol_pick")
 
 
 def server_offset(sym):
@@ -323,6 +346,9 @@ def server_offset(sym):
 
 def poll_ticks(sym):
     ticks = st.session_state.setdefault("ticks", [])
+    if st.session_state.get("ticks_sym") != sym:
+        ticks.clear()
+        st.session_state["ticks_sym"] = sym
     tk = mt5.symbol_info_tick(sym)
     if tk is None:
         return ticks
@@ -364,16 +390,16 @@ def load_paper():
     pos = []
     for p in state.get("positions", []):
         d = 1 if p["side"] == "BUY" else -1
-        pos.append({"side": p["side"], "lot": lot, "entry": p["entry"], "sl": p["sl"], "tp": p["tp"],
+        pos.append({"symbol": "XAU/USD", "side": p["side"], "lot": lot, "entry": p["entry"], "sl": p["sl"], "tp": p["tp"],
                     "pnl": (price - p["entry"]) * d * lot * OZ_PER_LOT,
                     "time_open": ist(pd.Series([p["time_open"]])).iloc[0]})
     if len(trades):
         tr = pd.DataFrame({
             "time_open": ist(trades["time_open"]), "time_close": ist(trades["time_close"]),
-            "side": trades["side"], "lot": lot, "entry": trades["entry"], "exit": trades["exit"],
+            "symbol": "XAU/USD", "side": trades["side"], "lot": lot, "entry": trades["entry"], "exit": trades["exit"],
             "reason": trades["reason"], "pnl": trades["pnl"]})
     else:
-        tr = pd.DataFrame(columns=["time_open", "time_close", "side", "lot", "entry", "exit", "reason", "pnl"])
+        tr = pd.DataFrame(columns=["time_open", "time_close", "symbol", "side", "lot", "entry", "exit", "reason", "pnl"])
     cd = candles.copy()
     if len(cd):
         cd["t"] = ist(cd["time"])
@@ -394,8 +420,12 @@ def load_paper():
 
 def load_mt5():
     if not ensure_mt5():
+        try:
+            why = str(mt5.last_error())
+        except Exception:
+            why = ""
         return {"error": "MetaTrader 5 is not running or not logged in. Open MT5, log in to the demo account, "
-                         "then wait a few seconds."}
+                         f"then wait a few seconds. {why}"}
     acc = mt5.account_info()
     sym = get_symbol()
     if acc is None or not sym:
@@ -414,8 +444,8 @@ def load_mt5():
     price = float(tk.bid) if tk else float(df["close"].iloc[-1])
 
     pos = []
-    for p in (mt5.positions_get(symbol=sym) or []):
-        pos.append({"side": "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL", "lot": p.volume,
+    for p in (mt5.positions_get() or []):
+        pos.append({"symbol": p.symbol, "side": "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL", "lot": p.volume,
                     "entry": p.price_open, "sl": p.sl, "tp": p.tp, "pnl": p.profit + p.swap,
                     "time_open": ist_epoch1(p.time - off)})
 
@@ -475,6 +505,8 @@ def build_chart(data):
     levels = []
     x_end = t.iloc[-1] + step * 8
     for k, p in enumerate(data["positions"], 1):                  # TradingView-style position zones
+        if p.get("symbol", data["label"]) != data["label"]:
+            continue
         x0 = max(p["time_open"], t.iloc[0])
         if p["tp"]:
             fig.add_shape(type="rect", x0=x0, x1=x_end, y0=p["entry"], y1=p["tp"],
@@ -556,7 +588,7 @@ def render(data):
             fc = GREEN if p["pnl"] >= 0 else RED
             sl = f'{p["sl"]:.2f}' if p["sl"] else "-"
             tp = f'{p["tp"]:.2f}' if p["tp"] else "-"
-            html += (f'<div class="pcard"><span class="tag" style="color:{sc}">#{k} {p["side"]}</span>'
+            html += (f'<div class="pcard"><span class="tag" style="color:{sc}">#{k} {p.get("symbol", "")} {p["side"]}</span>'
                      f' <span class="small">· lot {p["lot"]:g} · opened {p["time_open"]:%d %b %H:%M} IST</span>'
                      f'<div class="row"><span>Entry <b>{p["entry"]:.2f}</b></span>'
                      f'<span>SL <b style="color:{RED}">{sl}</b></span>'
@@ -615,7 +647,7 @@ def render(data):
             t["time_open"] = t["time_open"].dt.strftime("%d %b %H:%M")
             t["time_close"] = t["time_close"].dt.strftime("%d %b %H:%M")
             show_table(t, column_config={
-                "time_open": "Opened (IST)", "time_close": "Closed (IST)", "side": "Side",
+                "time_open": "Opened (IST)", "time_close": "Closed (IST)", "symbol": "Symbol", "side": "Side",
                 "lot": st.column_config.NumberColumn("Lot", format="%.2f"),
                 "entry": st.column_config.NumberColumn("Entry", format="%.2f"),
                 "exit": st.column_config.NumberColumn("Exit", format="%.2f"),
@@ -675,8 +707,11 @@ def status_line():
             pills.append(("#F59E0B", "ALGO TRADING OFF"))
     else:
         state, _, _ = read_paper_files()
+        pills.append((VIOLET, "PAPER MODE · NOT CONNECTED TO MT5"))
+        if os.name == "nt":
+            pills.append(("#F59E0B", "MT5 MODULE NOT LOADED"))
         if not state:
-            sub, pills = "XAU/USD · 15m · lot 0.01", [("#F59E0B", "WAITING FOR FIRST BOT RUN")]
+            sub, pills = "XAU/USD · 15m · lot 0.01", pills + [("#F59E0B", "WAITING FOR FIRST BOT RUN")]
         else:
             last_run = ist(pd.Series([state["last_run"]])).iloc[0]
             age = (pd.Timestamp.now(tz="UTC") - pd.Timestamp(state["last_run"])).total_seconds() / 60
@@ -690,6 +725,8 @@ def status_line():
     html = "".join(f'<span class="pill" style="color:{c}"><span class="dot" style="color:{c}"></span>{t}</span>'
                    for c, t in pills)
     st.markdown(f'<div class="sub">{sub}</div><div class="pillrow">{html}</div>', unsafe_allow_html=True)
+    if not MT5_MODE and os.name == "nt" and MT5_ERR:
+        st.caption(f"MetaTrader5 Python package could not be loaded: {MT5_ERR}")
 
 
 @st.fragment(run_every=1 if MT5_MODE else 5)
@@ -746,6 +783,7 @@ def main_view():
     st.caption(f"build {BUILD}")
 
 
+symbol_picker()
 status_line()
 live_ticker()
 main_view()
