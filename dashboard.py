@@ -22,7 +22,9 @@ except Exception:
 
 st.set_page_config(page_title="Gold Bot", page_icon="🪙", layout="wide")
 
-GOLD, GREEN, RED, MUTED = "#F5B301", "#22C55E", "#EF4444", "#8A93A6"
+GOLD, MUTED = "#F5B301", "#787B86"
+UP, DN = "#26A69A", "#EF5350"          # TradingView candle colors
+GREEN, RED, CYAN, VIOLET = UP, DN, "#22D3EE", "#8B5CF6"
 TZ = "Asia/Kolkata"
 OZ_PER_LOT = 100
 MT5_MODE = mt5 is not None
@@ -31,32 +33,61 @@ LIVE_URL = "https://api.gold-api.com/price/XAU"
 st.markdown(
     """
 <style>
-html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"],
-[data-testid="stMainBlockContainer"] {background:#0B0F19 !important; color:#E6E9F0;}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@500;700&display=swap');
+html, body, [class*="css"], .stApp {font-family: 'Inter', sans-serif;}
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+  background: radial-gradient(1100px 520px at 8% -8%, rgba(245,179,1,0.10), transparent 60%),
+              radial-gradient(900px 480px at 100% 0%, rgba(34,211,238,0.09), transparent 55%),
+              radial-gradient(800px 500px at 50% 120%, rgba(139,92,246,0.08), transparent 60%),
+              #090C14 !important; color:#D1D4DC;}
 [data-testid="stHeader"] {background: transparent !important;}
 [data-testid="stToolbar"], #MainMenu, footer {display:none !important; visibility:hidden;}
-.block-container {padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1300px;}
-.stTabs [data-baseweb="tab-list"] {gap:6px; border-bottom:1px solid #222c44;}
-.stTabs [data-baseweb="tab"] {color:#8A93A6; background: transparent;}
+.block-container {padding-top: 1.2rem; padding-bottom: 2.5rem; max-width: 1340px;}
+.stTabs [data-baseweb="tab-list"] {gap:4px; border-bottom:1px solid #1E222D;}
+.stTabs [data-baseweb="tab"] {color:#787B86; background: transparent; font-weight:600; letter-spacing:.04em;}
 .stTabs [aria-selected="true"] {color:#F5B301 !important;}
-.stTabs [data-baseweb="tab-highlight"] {background-color:#F5B301 !important;}
-[data-testid="stCaptionContainer"], .stCaption {color:#8A93A6 !important;}
-.kpi {background: linear-gradient(160deg,#151d30,#101626); border:1px solid #222c44;
-      border-radius: 14px; padding: 14px 16px; height: 100%;}
-.kpi .l {color:#8A93A6; font-size:12px; letter-spacing:.08em; text-transform:uppercase;}
-.kpi .v {font-size:26px; font-weight:700; margin-top:4px; line-height:1.15;}
-.kpi .s {color:#8A93A6; font-size:12px; margin-top:4px;}
-.pill {display:inline-block; padding:3px 12px; border-radius:999px; font-size:12px; font-weight:600;}
-.head {text-align:center; margin-bottom:6px;}
-.head .title {font-size:38px; font-weight:800; letter-spacing:-.02em; color:#F5B301;}
-.head .sub {color:#8A93A6; font-size:14px; margin:2px 0 8px;}
-.pos {border:1px solid #222c44; border-radius:14px; padding:12px 18px; margin:10px 0 0;
-      background: linear-gradient(160deg,#151d30,#101626);}
-.small {color:#8A93A6; font-size:13px;}
+.stTabs [data-baseweb="tab-highlight"] {background-color:#F5B301 !important; height:2px;}
+[data-testid="stCaptionContainer"], .stCaption {color:#787B86 !important;}
+[data-testid="stPlotlyChart"] {border:1px solid #1E222D; border-radius:14px; overflow:hidden;
+  box-shadow: 0 10px 40px rgba(0,0,0,.35);}
+[data-testid="stDataFrame"] {border:1px solid #1E222D; border-radius:14px; overflow:hidden;}
+.mono {font-family:'JetBrains Mono', monospace;}
+.head {text-align:center; padding:6px 0 0;}
+.head .title {font-size:46px; font-weight:800; letter-spacing:.02em;
+  background: linear-gradient(90deg,#FFD66B,#F5B301 45%,#FF8A00); -webkit-background-clip:text;
+  background-clip:text; color:transparent; text-shadow:0 0 40px rgba(245,179,1,.25);}
+.head .line {width:90px; height:3px; margin:6px auto 10px; border-radius:3px;
+  background: linear-gradient(90deg,transparent,#F5B301,transparent);}
+.sub {text-align:center; color:#787B86; font-size:14px; margin:0 0 8px; letter-spacing:.03em;}
+.pillrow {text-align:center; margin-bottom:14px;}
+.pill {display:inline-block; padding:4px 14px; border-radius:999px; font-size:11px; font-weight:700;
+  letter-spacing:.1em; margin:0 4px; border:1px solid currentColor;}
+.dot {display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:middle;
+  background:currentColor; animation:pulse 1.6s infinite;}
+@keyframes pulse {0%{box-shadow:0 0 0 0 currentColor;} 70%{box-shadow:0 0 0 8px transparent;} 100%{box-shadow:0 0 0 0 transparent;}}
+.kpi {position:relative; overflow:hidden; background: linear-gradient(160deg, rgba(25,31,48,.92), rgba(15,19,31,.92));
+  border:1px solid rgba(120,130,160,.16); border-radius:16px; padding:16px 18px; height:100%;
+  box-shadow: 0 8px 30px rgba(0,0,0,.30);}
+.kpi:before {content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--ac,#F5B301);
+  box-shadow:0 0 14px var(--ac,#F5B301);}
+.kpi .l {color:#787B86; font-size:11px; letter-spacing:.14em; text-transform:uppercase; font-weight:600;}
+.kpi .v {font-family:'JetBrains Mono', monospace; font-size:25px; font-weight:700; margin-top:6px; line-height:1.15;}
+.kpi .s {color:#787B86; font-size:12px; margin-top:6px;}
+.pgrid {display:flex; flex-wrap:wrap; gap:12px; margin:14px 0 4px;}
+.pcard {flex:1 1 360px; border:1px solid rgba(120,130,160,.16); border-radius:14px; padding:12px 16px;
+  background: linear-gradient(160deg, rgba(25,31,48,.92), rgba(15,19,31,.92));}
+.pcard .tag {font-weight:800; letter-spacing:.08em;}
+.pcard .row {display:flex; gap:18px; flex-wrap:wrap; margin-top:6px; font-size:13px; color:#B2B5BE;}
+.pcard .row b {font-family:'JetBrains Mono', monospace; color:#D1D4DC;}
+.empty {border:1px dashed #2A2E39; border-radius:14px; padding:12px 18px; color:#787B86; font-size:13px;
+  margin:14px 0 4px; text-align:center;}
+.small {color:#787B86; font-size:13px;}
 </style>
 """,
     unsafe_allow_html=True,
 )
+st.markdown('<div class="head"><div class="title">Gold Bot</div><div class="line"></div></div>',
+            unsafe_allow_html=True)
 
 
 # ----------------------------------------------------------------- helpers
@@ -64,9 +95,55 @@ def money(x, sign=False):
     return f"{'+' if sign and x > 0 else ''}{'-' if x < 0 else ''}${abs(x):,.2f}"
 
 
-def kpi(label, value, sub="", color="#E6E9F0"):
-    return (f'<div class="kpi"><div class="l">{label}</div>'
+def kpi(label, value, sub="", color="#D1D4DC", accent=None):
+    return (f'<div class="kpi" style="--ac:{accent or color}"><div class="l">{label}</div>'
             f'<div class="v" style="color:{color}">{value}</div><div class="s">{sub}</div></div>')
+
+
+def market_open(dt_utc):
+    """Approximate gold market hours (closed from Friday night to Sunday night)."""
+    dst = us_dst(dt_utc)
+    close_h, open_h = (21, 22) if dst else (22, 23)
+    wd = dt_utc.weekday()
+    if wd == 5:
+        return False
+    if wd == 4 and dt_utc.hour >= close_h:
+        return False
+    if wd == 6 and dt_utc.hour < open_h:
+        return False
+    return True
+
+
+def utc_now_naive():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def show_plot(fig, key):
+    cfg = {"displaylogo": False, "scrollZoom": True,
+           "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"]}
+    try:
+        st.plotly_chart(fig, width="stretch", config=cfg, key=key)
+    except TypeError:
+        st.plotly_chart(fig, use_container_width=True, config=cfg, key=key)
+
+
+def show_table(df, **kw):
+    try:
+        st.dataframe(df, width="stretch", hide_index=True, **kw)
+    except TypeError:
+        st.dataframe(df, use_container_width=True, hide_index=True, **kw)
+
+
+def gap_breaks(t, step=pd.Timedelta(minutes=15)):
+    """Hide weekend / daily-break gaps so candles sit side by side like TradingView."""
+    vals, ts = [], t.tolist()
+    for a, b in zip(ts[:-1], ts[1:]):
+        if b - a > step:
+            x = a + step
+            while x < b and len(vals) < 4000:
+                vals.append(x.strftime("%Y-%m-%d %H:%M:%S"))
+                x += step
+    return vals
 
 
 def ist(s):
@@ -326,7 +403,88 @@ def load_mt5():
 
 
 # ----------------------------------------------------------------- rendering
+def build_chart(data):
+    cd = data["candles"]
+    t = cd["t"]
+    step = pd.Timedelta(minutes=15)
+    n_view = min(110, len(cd))
+    vis = cd.iloc[-n_view:]
+
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(
+        x=t, open=cd["open"], high=cd["high"], low=cd["low"], close=cd["close"], name=data["label"],
+        increasing_line_color=UP, increasing_fillcolor=UP, decreasing_line_color=DN, decreasing_fillcolor=DN,
+        line=dict(width=1), showlegend=False))
+
+    for i in range(2, len(cd)):                                   # Fair Value Gap boxes
+        f = cd["fvg"].iat[i]
+        if f == "BULL":
+            y0, y1, col = cd["high"].iat[i - 2], cd["low"].iat[i], "rgba(38,166,154,0.22)"
+        elif f == "BEAR":
+            y0, y1, col = cd["high"].iat[i], cd["low"].iat[i - 2], "rgba(239,83,80,0.22)"
+        else:
+            continue
+        fig.add_shape(type="rect", x0=t.iat[i - 2], x1=t.iat[i], y0=y0, y1=y1,
+                      fillcolor=col, line=dict(width=0), layer="below")
+
+    buy, sell = cd[cd["signal"] == "BUY"], cd[cd["signal"] == "SELL"]
+    mk = dict(size=12, line=dict(width=1, color="#090C14"))
+    fig.add_trace(go.Scatter(x=buy["t"], y=buy["low"] - 1.2, mode="markers", hoverinfo="skip", showlegend=False,
+                             marker=dict(symbol="cross", color=UP, **mk)))
+    fig.add_trace(go.Scatter(x=sell["t"], y=sell["high"] + 1.2, mode="markers", hoverinfo="skip", showlegend=False,
+                             marker=dict(symbol="cross", color=DN, **mk)))
+
+    levels = []
+    x_end = t.iloc[-1] + step * 8
+    for k, p in enumerate(data["positions"], 1):                  # TradingView-style position zones
+        x0 = max(p["time_open"], t.iloc[0])
+        if p["tp"]:
+            fig.add_shape(type="rect", x0=x0, x1=x_end, y0=p["entry"], y1=p["tp"],
+                          fillcolor="rgba(38,166,154,0.14)", line=dict(width=0), layer="below")
+            fig.add_hline(y=p["tp"], line=dict(color=UP, width=1, dash="dot"), annotation_text=f"TP {p['tp']:.2f}",
+                          annotation_position="right", annotation_font=dict(color="#fff", size=11),
+                          annotation_bgcolor=UP)
+            levels.append(p["tp"])
+        if p["sl"]:
+            fig.add_shape(type="rect", x0=x0, x1=x_end, y0=p["entry"], y1=p["sl"],
+                          fillcolor="rgba(239,83,80,0.14)", line=dict(width=0), layer="below")
+            fig.add_hline(y=p["sl"], line=dict(color=DN, width=1, dash="dot"), annotation_text=f"SL {p['sl']:.2f}",
+                          annotation_position="right", annotation_font=dict(color="#fff", size=11),
+                          annotation_bgcolor=DN)
+            levels.append(p["sl"])
+        fig.add_hline(y=p["entry"], line=dict(color="#B2B5BE", width=1, dash="dash"),
+                      annotation_text=f"{p['side']} {p['entry']:.2f}", annotation_position="right",
+                      annotation_font=dict(color="#fff", size=11), annotation_bgcolor="#434651")
+        levels.append(p["entry"])
+
+    last_up = cd["close"].iloc[-1] >= cd["open"].iloc[-1]
+    pc = UP if last_up else DN
+    fig.add_hline(y=data["price"], line=dict(color=pc, width=1, dash="dot"),
+                  annotation_text=f"{data['price']:.2f}", annotation_position="right",
+                  annotation_font=dict(color="#fff", size=12), annotation_bgcolor=pc)
+
+    lo = min([vis["low"].min()] + levels)
+    hi = max([vis["high"].max()] + levels)
+    pad = max((hi - lo) * 0.06, 0.5)
+    fig.add_annotation(text=f"<b>{data['label']}</b>  ·  15m", xref="paper", yref="paper", x=0.006, y=0.985,
+                       showarrow=False, font=dict(color="#D1D4DC", size=13), xanchor="left", yanchor="top")
+    fig.update_layout(
+        height=640, paper_bgcolor="#131722", plot_bgcolor="#131722", showlegend=False, dragmode="pan",
+        font=dict(family="Inter, sans-serif", color="#787B86", size=12), hovermode="x",
+        hoverlabel=dict(bgcolor="#1E222D", font_color="#D1D4DC", bordercolor="#2A2E39"),
+        margin=dict(l=8, r=78, t=8, b=8), xaxis_rangeslider_visible=False,
+        uirevision=str(t.iloc[-1]))
+    spike = dict(showspikes=True, spikemode="across", spikesnap="cursor", spikethickness=1,
+                 spikedash="dot", spikecolor="#787B86")
+    fig.update_xaxes(showgrid=True, gridcolor="#1E222D", zeroline=False, rangebreaks=[dict(values=gap_breaks(t), dvalue=900000)],
+                     range=[t.iloc[-n_view], x_end], **spike)
+    fig.update_yaxes(side="right", showgrid=True, gridcolor="#1E222D", zeroline=False, tickformat=",.2f",
+                     range=[lo - pad, hi + pad], **spike)
+    return fig
+
+
 def render(data):
+    st.session_state["lot"] = data["lot"]
     tr = data["trades"]
     total = float(tr["pnl"].sum()) if len(tr) else 0.0
     wins = tr[tr["pnl"] > 0]["pnl"] if len(tr) else pd.Series(dtype=float)
@@ -335,53 +493,40 @@ def render(data):
     pf = f"{wins.sum() / abs(losses.sum()):.2f}" if len(losses) and losses.sum() != 0 else "-"
     start = data["balance"] - total
     curve = start + tr["pnl"].cumsum() if len(tr) else pd.Series(dtype=float)
-    mdd = float((pd.concat([pd.Series([start]), curve], ignore_index=True)
-                 - pd.concat([pd.Series([start]), curve], ignore_index=True).cummax()).min()) if len(tr) else 0.0
-
-    # header (centered)
-    pc = GREEN if data["ok"] else "#F59E0B"
-    extra = ""
-    if data.get("algo") is False:
-        extra = ' <span class="pill" style="background:#F59E0B22;color:#F59E0B">ALGO TRADING OFF</span>'
-    st.markdown(
-        f'<div class="head"><div class="title">Gold Bot</div>'
-        f'<div class="sub">{data["label"]} · 15m · lot {data["lot"]:g} · {data["updated"]}</div>'
-        f'<span class="pill" style="background:{pc}22;color:{pc}">● {data["pill"]}</span>{extra}</div>',
-        unsafe_allow_html=True,
-    )
-    st.write("")
+    mdd = 0.0
+    if len(tr):
+        full = pd.concat([pd.Series([start]), curve], ignore_index=True)
+        mdd = float((full - full.cummax()).min())
 
     cards = [
-        kpi("Equity", money(data["equity"]), f"Balance {money(data['balance'])}"),
+        kpi("Equity", money(data["equity"]), f"Balance {money(data['balance'])}", "#D1D4DC", GOLD),
         kpi("Total P&L", money(total, True), f"{total / start * 100:+.2f}% of start" if start > 0 else "",
             GREEN if total >= 0 else RED),
         kpi("Floating P&L", money(data["floating"], True), f"{len(data['positions'])} open trade(s)",
-            GREEN if data["floating"] >= 0 else RED),
-        kpi("Win rate", f"{winrate:.0f}%", f"{len(wins)}W / {len(losses)}L · {len(tr)} trades"),
-        kpi("Profit factor", pf, "gross profit / gross loss"),
-        kpi("Max drawdown", money(mdd), "closed trades", RED if mdd < 0 else "#E6E9F0"),
+            GREEN if data["floating"] >= 0 else RED, CYAN),
+        kpi("Win rate", f"{winrate:.0f}%", f"{len(wins)}W / {len(losses)}L · {len(tr)} trades", "#D1D4DC", VIOLET),
+        kpi("Profit factor", pf, "gross profit / gross loss", "#D1D4DC", CYAN),
+        kpi("Max drawdown", money(mdd), "closed trades", RED if mdd < 0 else "#D1D4DC", RED),
     ]
     for col, html in zip(st.columns(6), cards):
         col.markdown(html, unsafe_allow_html=True)
 
-    # open trades
     if data["positions"]:
+        html = '<div class="pgrid">'
         for k, p in enumerate(data["positions"], 1):
             sc = GREEN if p["side"] == "BUY" else RED
             fc = GREEN if p["pnl"] >= 0 else RED
             sl = f'{p["sl"]:.2f}' if p["sl"] else "-"
             tp = f'{p["tp"]:.2f}' if p["tp"] else "-"
-            st.markdown(
-                f'<div class="pos"><b style="color:{sc}">#{k} {p["side"]}</b> &nbsp; lot {p["lot"]:g}'
-                f' &nbsp;·&nbsp; entry <b>{p["entry"]:.2f}</b>'
-                f' &nbsp;·&nbsp; SL <b style="color:{RED}">{sl}</b>'
-                f' &nbsp;·&nbsp; TP <b style="color:{GREEN}">{tp}</b>'
-                f' &nbsp;·&nbsp; P&amp;L <b style="color:{fc}">{money(p["pnl"], True)}</b>'
-                f' &nbsp;·&nbsp; <span class="small">opened {p["time_open"]:%d %b %H:%M} IST</span></div>',
-                unsafe_allow_html=True)
+            html += (f'<div class="pcard"><span class="tag" style="color:{sc}">#{k} {p["side"]}</span>'
+                     f' <span class="small">· lot {p["lot"]:g} · opened {p["time_open"]:%d %b %H:%M} IST</span>'
+                     f'<div class="row"><span>Entry <b>{p["entry"]:.2f}</b></span>'
+                     f'<span>SL <b style="color:{RED}">{sl}</b></span>'
+                     f'<span>TP <b style="color:{GREEN}">{tp}</b></span>'
+                     f'<span>P&amp;L <b style="color:{fc}">{money(p["pnl"], True)}</b></span></div></div>')
+        st.markdown(html + "</div>", unsafe_allow_html=True)
     else:
-        st.markdown('<div class="pos small">No open trades. Waiting for the next F2 signal.</div>',
-                    unsafe_allow_html=True)
+        st.markdown('<div class="empty">No open trades. Waiting for the next F2 signal.</div>', unsafe_allow_html=True)
 
     cd = data["candles"]
     if len(cd):
@@ -389,46 +534,15 @@ def render(data):
         if len(sg):
             r = sg.iloc[-1]
             name = "Green +  (BUY)" if r["signal"] == "BUY" else "Red +  (SELL)"
-            st.markdown(f'<div class="small" style="margin-top:8px">Last F2 signal: <b>{name}</b> on the '
+            st.markdown(f'<div class="small" style="margin:10px 0 2px">Last F2 signal: <b>{name}</b> · '
                         f'{r["t"]:%d %b %H:%M} IST candle</div>', unsafe_allow_html=True)
     st.write("")
 
-    tab1, tab2, tab3 = st.tabs(["Chart", "Equity", "Trades"])
+    tab1, tab2, tab3 = st.tabs(["CHART", "EQUITY", "TRADES"])
 
     with tab1:
         if len(cd):
-            fig = go.Figure()
-            fig.add_trace(go.Candlestick(x=cd["t"], open=cd["open"], high=cd["high"], low=cd["low"],
-                                         close=cd["close"], name="15m",
-                                         increasing_line_color=GREEN, decreasing_line_color=RED))
-            for i in range(2, len(cd)):
-                f = cd["fvg"].iat[i]
-                if f == "BULL":
-                    y0, y1, col = cd["high"].iat[i - 2], cd["low"].iat[i], "rgba(34,197,94,0.20)"
-                elif f == "BEAR":
-                    y0, y1, col = cd["high"].iat[i], cd["low"].iat[i - 2], "rgba(239,68,68,0.20)"
-                else:
-                    continue
-                fig.add_shape(type="rect", x0=cd["t"].iat[i - 2], x1=cd["t"].iat[i], y0=y0, y1=y1,
-                              fillcolor=col, line=dict(width=0), layer="below")
-            buy, sell = cd[cd["signal"] == "BUY"], cd[cd["signal"] == "SELL"]
-            fig.add_trace(go.Scatter(x=buy["t"], y=buy["low"] - 1.5, mode="markers", name="Green +",
-                                     marker=dict(symbol="cross", size=11, color=GREEN)))
-            fig.add_trace(go.Scatter(x=sell["t"], y=sell["high"] + 1.5, mode="markers", name="Red +",
-                                     marker=dict(symbol="cross", size=11, color=RED)))
-            fig.add_hline(y=data["price"], line_dash="dot", line_color=GOLD,
-                          annotation_text=f"{data['price']:.2f}", annotation_position="right")
-            for k, p in enumerate(data["positions"], 1):
-                for lvl, col, txt in ((p["entry"], MUTED, "EP"), (p["sl"], "#F59E0B", "SL"), (p["tp"], GREEN, "TP")):
-                    if lvl:
-                        fig.add_hline(y=lvl, line_dash="dot", line_color=col,
-                                      annotation_text=f"#{k} {txt} {lvl:.2f}", annotation_position="right")
-            fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                              height=600, xaxis_rangeslider_visible=False, hovermode="x unified",
-                              margin=dict(l=0, r=90, t=10, b=0), legend=dict(orientation="h", y=1.04, x=0))
-            fig.update_xaxes(showgrid=False)
-            fig.update_yaxes(gridcolor="#1b2338")
-            st.plotly_chart(fig, use_container_width=True)
+            show_plot(build_chart(data), "price_chart")
         else:
             st.write("No chart data yet.")
 
@@ -437,15 +551,16 @@ def render(data):
             xs = [tr["time_open"].iloc[0]] + tr["time_close"].tolist() + [now_ist()]
             ys = [start] + curve.tolist() + [data["equity"]]
             fig2 = go.Figure(go.Scatter(x=xs, y=ys, mode="lines+markers", fill="tozeroy",
-                                        line=dict(color=GOLD, width=2), fillcolor="rgba(245,179,1,0.10)",
-                                        marker=dict(size=5), name="Balance"))
+                                        line=dict(color=CYAN, width=2), fillcolor="rgba(34,211,238,0.10)",
+                                        marker=dict(size=5, color=CYAN), name="Balance"))
             lo, hi = min(ys), max(ys)
             pad = max((hi - lo) * 0.3, 2)
-            fig2.update_yaxes(range=[lo - pad, hi + pad], gridcolor="#1b2338")
-            fig2.update_xaxes(showgrid=False)
-            fig2.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                               height=420, margin=dict(l=0, r=0, t=10, b=0), hovermode="x unified")
-            st.plotly_chart(fig2, use_container_width=True)
+            fig2.update_yaxes(range=[lo - pad, hi + pad], gridcolor="#1E222D", side="right", tickformat=",.2f")
+            fig2.update_xaxes(gridcolor="#1E222D")
+            fig2.update_layout(paper_bgcolor="#131722", plot_bgcolor="#131722", height=420,
+                               font=dict(family="Inter, sans-serif", color="#787B86"),
+                               margin=dict(l=8, r=8, t=10, b=8), hovermode="x unified", showlegend=False)
+            show_plot(fig2, "equity_chart")
             st.caption("Balance after each closed trade, ending at the current equity.")
         else:
             st.write("No closed trades yet.")
@@ -455,17 +570,14 @@ def render(data):
             t = tr.iloc[::-1].copy()
             t["time_open"] = t["time_open"].dt.strftime("%d %b %H:%M")
             t["time_close"] = t["time_close"].dt.strftime("%d %b %H:%M")
-            t["reason"] = t["reason"].map({"TP": "TP", "SL": "SL"}).fillna(t["reason"])
-            st.dataframe(
-                t, use_container_width=True, hide_index=True,
-                column_config={
-                    "time_open": "Opened (IST)", "time_close": "Closed (IST)", "side": "Side",
-                    "lot": st.column_config.NumberColumn("Lot", format="%.2f"),
-                    "entry": st.column_config.NumberColumn("Entry", format="%.2f"),
-                    "exit": st.column_config.NumberColumn("Exit", format="%.2f"),
-                    "reason": "Result",
-                    "pnl": st.column_config.NumberColumn("P&L", format="$%.2f"),
-                })
+            show_table(t, column_config={
+                "time_open": "Opened (IST)", "time_close": "Closed (IST)", "side": "Side",
+                "lot": st.column_config.NumberColumn("Lot", format="%.2f"),
+                "entry": st.column_config.NumberColumn("Entry", format="%.2f"),
+                "exit": st.column_config.NumberColumn("Exit", format="%.2f"),
+                "reason": "Result",
+                "pnl": st.column_config.NumberColumn("P&L", format="$%.2f"),
+            })
         else:
             st.write("No closed trades yet.")
 
@@ -473,23 +585,66 @@ def render(data):
         st.caption("Simulated results from the paper-trading bot. Not real account numbers.")
 
 
-def live_card(bid, ask, prev_bid, ticks_df, ok, tick_label, source):
+def live_card(bid, ask, prev_bid, ticks_df, tick_label, source):
     d = bid - prev_bid
-    color = GREEN if d > 0 else RED if d < 0 else GOLD
+    color = UP if d > 0 else DN if d < 0 else GOLD
     arrow = "▲" if d > 0 else "▼" if d < 0 else "●"
     c1, c2 = st.columns([1, 2])
     spread = f" · Ask {ask:,.2f} · Spread {ask - bid:.2f}" if ask else ""
     c1.markdown(
-        f'<div class="kpi"><div class="l">LIVE · {source}</div>'
-        f'<div class="v" style="color:{color};font-size:38px">{arrow} ${bid:,.2f}</div>'
+        f'<div class="kpi" style="--ac:{CYAN}"><div class="l"><span class="dot" style="color:{CYAN}"></span>LIVE · {source}</div>'
+        f'<div class="v" style="color:{color};font-size:40px;text-shadow:0 0 24px {color}55">{arrow} ${bid:,.2f}</div>'
         f'<div class="s">{tick_label}{spread}</div></div>',
         unsafe_allow_html=True)
     if ticks_df is not None and len(ticks_df) > 1:
-        fig = go.Figure(go.Scatter(x=ticks_df["t"], y=ticks_df["p"], mode="lines", line=dict(color=GOLD, width=1.6)))
-        fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                          height=118, margin=dict(l=0, r=0, t=4, b=0), xaxis=dict(visible=False),
-                          yaxis=dict(showgrid=False, tickformat=",.2f"))
-        c2.plotly_chart(fig, use_container_width=True)
+        lo, hi = ticks_df["p"].min(), ticks_df["p"].max()
+        pad = max((hi - lo) * 0.15, 0.05)
+        fig = go.Figure(go.Scatter(x=ticks_df["t"], y=ticks_df["p"], mode="lines", fill="tozeroy",
+                                   line=dict(color=CYAN, width=1.6), fillcolor="rgba(34,211,238,0.08)"))
+        fig.update_layout(paper_bgcolor="#131722", plot_bgcolor="#131722", height=130,
+                          margin=dict(l=0, r=0, t=4, b=0), xaxis=dict(visible=False), showlegend=False,
+                          yaxis=dict(showgrid=False, tickformat=",.2f", range=[lo - pad, hi + pad],
+                                     side="right", tickfont=dict(color="#787B86", size=10)))
+        with c2:
+            show_plot(fig, "tick_chart")
+
+
+@st.fragment(run_every=5 if MT5_MODE else 30)
+def status_line():
+    utc = utc_now_naive()
+    is_open = market_open(utc)
+    pills = []
+    if MT5_MODE:
+        ok = ensure_mt5()
+        sym = get_symbol() if ok else None
+        ti = mt5.terminal_info() if ok else None
+        label = sym or "GOLD"
+        sub = f"{label} · 15m · lot {st.session_state.get('lot', 0.01):g} · updated {now_ist():%d %b, %H:%M:%S} IST"
+        if not (ok and ti and ti.connected):
+            pills.append((RED, "MT5 DISCONNECTED"))
+        elif is_open:
+            pills.append((UP, "MT5 CONNECTED"))
+        else:
+            pills.append((CYAN, "MT5 CONNECTED · MARKET CLOSED"))
+        if ok and ti and not ti.trade_allowed:
+            pills.append(("#F59E0B", "ALGO TRADING OFF"))
+    else:
+        state, _, _ = read_paper_files()
+        if not state:
+            sub, pills = "XAU/USD · 15m · lot 0.01", [("#F59E0B", "WAITING FOR FIRST BOT RUN")]
+        else:
+            last_run = ist(pd.Series([state["last_run"]])).iloc[0]
+            age = (pd.Timestamp.now(tz="UTC") - pd.Timestamp(state["last_run"])).total_seconds() / 60
+            sub = f"XAU/USD · 15m · lot {state.get('lot', 0.01):g} · last run {last_run:%d %b, %H:%M} IST"
+            if not is_open:
+                pills.append((CYAN, "MARKET CLOSED"))
+            elif age < 30:
+                pills.append((UP, "BOT ACTIVE"))
+            else:
+                pills.append(("#F59E0B", f"BOT DELAYED · {int(age)} MIN"))
+    html = "".join(f'<span class="pill" style="color:{c}"><span class="dot" style="color:{c}"></span>{t}</span>'
+                   for c, t in pills)
+    st.markdown(f'<div class="sub">{sub}</div><div class="pillrow">{html}</div>', unsafe_allow_html=True)
 
 
 @st.fragment(run_every=1 if MT5_MODE else 5)
@@ -510,11 +665,11 @@ def live_ticker():
         t_ist = pd.Timestamp(last[0] - off * 1000, unit="ms", tz="UTC").tz_convert(TZ)
         label = f"tick {t_ist:%H:%M:%S}.{t_ist.microsecond // 1000:03d} IST"
         if age > 120:
-            label = f"no new ticks (market may be closed) · last {t_ist:%H:%M:%S} IST"
+            label = f"no new ticks (market closed) · last tick {t_ist:%d %b %H:%M:%S} IST"
         sub = ticks[-300:]
         tdf = pd.DataFrame({"t": pd.to_datetime([x[0] - off * 1000 for x in sub], unit="ms"),
                             "p": [x[1] for x in sub]})
-        live_card(last[1], last[2], prev, tdf, age < 120, label, f"{sym} · MT5 tick by tick")
+        live_card(last[1], last[2], prev, tdf, label, f"{sym} · MT5 tick by tick")
     else:
         try:
             r = requests.get(LIVE_URL, timeout=6)
@@ -531,8 +686,7 @@ def live_ticker():
             return
         prev = hist[-2][1] if len(hist) > 1 else hist[-1][1]
         tdf = pd.DataFrame(hist, columns=["t", "p"])
-        live_card(hist[-1][1], None, prev, tdf, px is not None, f"{hist[-1][0]:%H:%M:%S} IST",
-                  "XAU/USD spot · every 5 s")
+        live_card(hist[-1][1], None, prev, tdf, f"{hist[-1][0]:%H:%M:%S} IST", "XAU/USD spot · every 5 s")
 
 
 @st.fragment(run_every=5 if MT5_MODE else 60)
@@ -544,5 +698,6 @@ def main_view():
     render(data)
 
 
+status_line()
 live_ticker()
 main_view()
