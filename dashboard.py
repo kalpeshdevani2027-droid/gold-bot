@@ -22,12 +22,32 @@ except Exception:
 
 st.set_page_config(page_title="Gold Bot", page_icon="🪙", layout="wide")
 
+
+def password_gate():
+    """Optional login: set the DASH_PASSWORD environment variable to protect the dashboard."""
+    pw = os.getenv("DASH_PASSWORD", "")
+    if not pw or st.session_state.get("authed"):
+        return
+    st.markdown('<div style="text-align:center;margin-top:14vh;font-size:34px;font-weight:800;color:#F5B301">'
+                'Gold Bot</div>', unsafe_allow_html=True)
+    entered = st.text_input("Password", type="password")
+    if entered and entered == pw:
+        st.session_state["authed"] = True
+        st.rerun()
+    elif entered:
+        st.error("Wrong password")
+    st.stop()
+
+
+password_gate()
+
 GOLD, MUTED = "#F5B301", "#787B86"
 UP, DN = "#26A69A", "#EF5350"          # TradingView candle colors
 GREEN, RED, CYAN, VIOLET = UP, DN, "#22D3EE", "#8B5CF6"
 TZ = "Asia/Kolkata"
 OZ_PER_LOT = 100
 MT5_MODE = mt5 is not None
+BUILD = "v4 - 19 Dec 2026"
 LIVE_URL = "https://api.gold-api.com/price/XAU"
 
 st.markdown(
@@ -118,13 +138,31 @@ def utc_now_naive():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+
+def safe(label):
+    """If one section fails, show the error text instead of a blank page."""
+    def deco(fn):
+        def wrapper(*a, **k):
+            try:
+                return fn(*a, **k)
+            except Exception as e:      # control-flow exceptions (rerun/stop) are not caught here
+                st.error(f"{label} failed: {type(e).__name__}: {e}")
+        wrapper.__name__ = fn.__name__
+        wrapper.__doc__ = fn.__doc__
+        return wrapper
+    return deco
+
+
 def show_plot(fig, key):
     cfg = {"displaylogo": False, "scrollZoom": True,
            "modeBarButtonsToRemove": ["lasso2d", "select2d", "autoScale2d"]}
     try:
         st.plotly_chart(fig, width="stretch", config=cfg, key=key)
     except TypeError:
-        st.plotly_chart(fig, use_container_width=True, config=cfg, key=key)
+        try:
+            st.plotly_chart(fig, use_container_width=True, config=cfg, key=key)
+        except Exception:
+            st.plotly_chart(fig)
 
 
 def show_table(df, **kw):
@@ -542,7 +580,10 @@ def render(data):
 
     with tab1:
         if len(cd):
-            show_plot(build_chart(data), "price_chart")
+            try:
+                show_plot(build_chart(data), "price_chart")
+            except Exception as e:
+                st.error(f"Chart failed: {type(e).__name__}: {e}")
         else:
             st.write("No chart data yet.")
 
@@ -560,7 +601,10 @@ def render(data):
             fig2.update_layout(paper_bgcolor="#131722", plot_bgcolor="#131722", height=420,
                                font=dict(family="Inter, sans-serif", color="#787B86"),
                                margin=dict(l=8, r=8, t=10, b=8), hovermode="x unified", showlegend=False)
-            show_plot(fig2, "equity_chart")
+            try:
+                show_plot(fig2, "equity_chart")
+            except Exception as e:
+                st.error(f"Equity chart failed: {type(e).__name__}: {e}")
             st.caption("Balance after each closed trade, ending at the current equity.")
         else:
             st.write("No closed trades yet.")
@@ -610,6 +654,7 @@ def live_card(bid, ask, prev_bid, ticks_df, tick_label, source):
 
 
 @st.fragment(run_every=5 if MT5_MODE else 30)
+@safe("Status")
 def status_line():
     utc = utc_now_naive()
     is_open = market_open(utc)
@@ -648,6 +693,7 @@ def status_line():
 
 
 @st.fragment(run_every=1 if MT5_MODE else 5)
+@safe("Live price")
 def live_ticker():
     if MT5_MODE:
         if not ensure_mt5():
@@ -690,12 +736,14 @@ def live_ticker():
 
 
 @st.fragment(run_every=5 if MT5_MODE else 60)
+@safe("Dashboard")
 def main_view():
     data = load_mt5() if MT5_MODE else load_paper()
     if "error" in data:
         st.info(data["error"])
         return
     render(data)
+    st.caption(f"build {BUILD}")
 
 
 status_line()
